@@ -1,3 +1,4 @@
+using System.Linq;
 using ClinicApp.Models;
 
 namespace ClinicApp.Managers;
@@ -18,70 +19,52 @@ public class AnalyticsManager
         _patients = patients;
     }
 
-    // Лінива послідовність: статистика одного лікаря рахується лише тоді,
-    // коли foreach просить наступний елемент
+    // Вкладений цикл став фільтрацією (Where) і агрегацією (Count, Sum, Max)
     public IEnumerable<DoctorStats> ComputeDoctorStats()
     {
-        Appointment[] allAppointments = _appointments.GetAll();
-        Doctor[] doctors = _doctors.GetAll();
+        Appointment[] all = _appointments.GetAll();
 
-        foreach (Doctor doctor in doctors)
+        return _doctors.GetAll().Select(doctor =>
         {
-            int count = 0;
-            decimal revenue = 0;
-            DateTime last = DateTime.MinValue;
+            Appointment[] mine = all
+                .Where(a => a.DoctorId == doctor.Id)
+                .ToArray();
 
-            foreach (Appointment appointment in allAppointments)
-            {
-                if (appointment.DoctorId != doctor.Id)
-                    continue;
+            // Max на порожній множині кидає виняток, тому лікар без прийомів
+            // отримує DateTime.MinValue, як і раніше
+            DateTime last = mine.Length == 0
+                ? DateTime.MinValue
+                : mine.Max(a => a.ScheduledAt);
 
-                count++;
-                revenue += appointment.GetCost();
-
-                if (appointment.ScheduledAt > last)
-                    last = appointment.ScheduledAt;
-            }
-
-            // Лікар без прийомів теж повертається: 0, 0, 01.01.0001
-            yield return new DoctorStats(
+            return new DoctorStats(
                 doctor.Id,
                 doctor.FullName,
-                count,
-                revenue,
+                mine.Count(),
+                mine.Sum(a => a.GetCost()),
                 last);
-        }
+        });
     }
 
     public IEnumerable<PatientStats> ComputePatientStats()
     {
-        Appointment[] allAppointments = _appointments.GetAll();
-        Patient[] patients = _patients.GetAll();
+        Appointment[] all = _appointments.GetAll();
 
-        foreach (Patient patient in patients)
+        return _patients.GetAll().Select(patient =>
         {
-            int count = 0;
-            decimal spent = 0;
-            DateTime last = DateTime.MinValue;
+            Appointment[] mine = all
+                .Where(a => a.PatientId == patient.Id)
+                .ToArray();
 
-            foreach (Appointment appointment in allAppointments)
-            {
-                if (appointment.PatientId != patient.Id)
-                    continue;
+            DateTime last = mine.Length == 0
+                ? DateTime.MinValue
+                : mine.Max(a => a.ScheduledAt);
 
-                count++;
-                spent += appointment.GetCost();
-
-                if (appointment.ScheduledAt > last)
-                    last = appointment.ScheduledAt;
-            }
-
-            yield return new PatientStats(
+            return new PatientStats(
                 patient.Id,
                 patient.FullName,
-                count,
-                spent,
+                mine.Count(),
+                mine.Sum(a => a.GetCost()),
                 last);
-        }
+        });
     }
 }
