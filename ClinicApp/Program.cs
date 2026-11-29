@@ -186,7 +186,8 @@ static void ShowMainMenu(Clinic clinic)
         Console.WriteLine("8. Аналітика – рейтинги лікарів і пацієнтів");
         Console.WriteLine("9. Плани лікування — рефлексія, атрибути");
         Console.WriteLine("10. Всі записи на сьогодні – розклад на сьогодні");
-        Console.WriteLine("11. Файли");
+                Console.WriteLine("11. Звіти – групування, топи, виручка");
+        Console.WriteLine("12. Файли");
         Console.WriteLine("0. Вихід з програми");
         Console.Write("Оберіть розділ: ");
 
@@ -234,7 +235,11 @@ static void ShowMainMenu(Clinic clinic)
                 clinic.DisplaySchedule(DateTime.Today);
                 break;
 
-            case "11":
+                        case "11":
+                ReportsMenu(clinic);
+                break;
+
+            case "12":
                 FilesMenu(clinic);
                 break;
 
@@ -1055,7 +1060,205 @@ static void ShowBillingMenu(Clinic clinic)
 // =====================================================
 // МЕНЮ ФАЙЛІВ
 // =====================================================
+// =====================================================
+// МЕНЮ ЗВІТІВ
+// =====================================================
 
+static bool ReadPositive(string prompt, out int value)
+{
+    Console.Write(prompt);
+
+    if (int.TryParse(Console.ReadLine(), out value) && value > 0)
+        return true;
+
+    Console.WriteLine("[Помилка формату]: введіть додатне ціле число.");
+    return false;
+}
+
+static string StatusName(AppointmentStatus status)
+{
+    return status switch
+    {
+        AppointmentStatus.Scheduled => "Заплановано",
+        AppointmentStatus.Cancelled => "Скасовано",
+        AppointmentStatus.Completed => "Завершено",
+        _ => status.ToString()
+    };
+}
+
+static void ReportsMenu(Clinic clinic)
+{
+    while (true)
+    {
+        Console.WriteLine("\n--- Звіти ---");
+        Console.WriteLine("1. Звіт за спеціальностями");
+        Console.WriteLine("2. Топ лікарів за виручкою");
+        Console.WriteLine("3. Виручка по місяцях");
+        Console.WriteLine("4. Пацієнти без записів");
+        Console.WriteLine("5. Топ пацієнтів за витратами");
+        Console.WriteLine("6. Записи за статусами");
+        Console.WriteLine("7. Найзавантаженіші дні");
+        Console.WriteLine("0. Назад");
+        Console.Write("Оберіть звіт: ");
+
+        string choice = Console.ReadLine() ?? "";
+
+        switch (choice)
+        {
+            case "1":
+            {
+                List<SpecialityReport> reports = clinic.Reports.GetSpecialityReports();
+
+                if (reports.Count == 0)
+                {
+                    Console.WriteLine("Даних немає: у клініці ще не додано жодного лікаря.");
+                    break;
+                }
+
+                Console.WriteLine("\n=== Звіт за спеціальностями ===");
+
+                foreach (SpecialityReport report in reports)
+                    Console.WriteLine(report);
+
+                break;
+            }
+
+            case "2":
+            {
+                if (!ReadPositive("Скільки лікарів показати: ", out int topDoctorsCount))
+                    break;
+
+                List<DoctorStats> top = clinic.Reports.GetTopDoctorsByRevenue(topDoctorsCount);
+
+                if (top.Count == 0)
+                {
+                    Console.WriteLine("Даних немає: у клініці ще не додано жодного лікаря.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Топ-{topDoctorsCount} лікарів за виручкою ===");
+
+                for (int i = 0; i < top.Count; i++)
+                    Console.WriteLine($"{i + 1}. {top[i]}");
+
+                break;
+            }
+
+            case "3":
+            {
+                if (!ReadPositive("Введіть рік (наприклад, 2026): ", out int year))
+                    break;
+
+                List<(int Month, decimal Revenue)> months = clinic.Reports.GetMonthlyRevenue(year);
+
+                if (months.Count == 0)
+                {
+                    Console.WriteLine($"За {year} рік не було жодного оплачуваного запису.");
+                    break;
+                }
+
+                string[] monthNames =
+                {
+                    "січень", "лютий", "березень", "квітень", "травень", "червень",
+                    "липень", "серпень", "вересень", "жовтень", "листопад", "грудень"
+                };
+
+                Console.WriteLine($"\n=== Виручка по місяцях, {year} ===");
+
+                foreach ((int Month, decimal Revenue) item in months)
+                    Console.WriteLine($"{monthNames[item.Month - 1],-10} {item.Revenue:N2} грн");
+
+                break;
+            }
+
+            case "4":
+            {
+                List<Patient> without = clinic.Reports.GetPatientsWithoutAppointments();
+
+                if (without.Count == 0)
+                {
+                    Console.WriteLine("Усі пацієнти мають принаймні один запис (або пацієнтів ще немає).");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Пацієнти без записів ({without.Count}) ===");
+
+                foreach (Patient patient in without)
+                    Console.WriteLine($"[{patient.Id}] {patient.FullName}");
+
+                break;
+            }
+
+            case "5":
+            {
+                if (!ReadPositive("Скільки пацієнтів показати: ", out int topPatientsCount))
+                    break;
+
+                List<PatientStats> top = clinic.Reports.GetTopPatientsBySpent(topPatientsCount);
+
+                if (top.Count == 0)
+                {
+                    Console.WriteLine("Даних немає: у клініці ще не додано жодного пацієнта.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Топ-{topPatientsCount} пацієнтів за витратами ===");
+
+                for (int i = 0; i < top.Count; i++)
+                    Console.WriteLine($"{i + 1}. {top[i]}");
+
+                break;
+            }
+
+            case "6":
+            {
+                List<(AppointmentStatus Status, int Count)> statuses =
+                    clinic.Reports.GetAppointmentsByStatus();
+
+                if (statuses.Count == 0)
+                {
+                    Console.WriteLine("Даних немає: жодного запису ще не створено.");
+                    break;
+                }
+
+                Console.WriteLine("\n=== Записи за статусами ===");
+
+                foreach ((AppointmentStatus Status, int Count) item in statuses)
+                    Console.WriteLine($"{StatusName(item.Status),-12} {item.Count}");
+
+                break;
+            }
+
+            case "7":
+            {
+                if (!ReadPositive("Скільки днів показати: ", out int daysCount))
+                    break;
+
+                List<(DateTime Date, int Count)> days = clinic.Reports.GetBusiestDays(daysCount);
+
+                if (days.Count == 0)
+                {
+                    Console.WriteLine("Даних немає: жодного активного запису ще не створено.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Топ-{daysCount} найзавантаженіших днів ===");
+
+                foreach ((DateTime Date, int Count) item in days)
+                    Console.WriteLine($"{item.Date:dd.MM.yyyy}  записів: {item.Count}");
+
+                break;
+            }
+
+            case "0":
+                return;
+
+            default:
+                Console.WriteLine("Невірний вибір! Спробуйте ще раз.");
+                break;
+        }
+    }
+}
 static void FilesMenu(Clinic clinic)
 {
     while (true)
