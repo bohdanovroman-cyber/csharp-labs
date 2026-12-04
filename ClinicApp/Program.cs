@@ -1,4 +1,3 @@
-
 using ClinicApp.Models;
 using ClinicApp.Enums;
 using ClinicApp.Interfaces;
@@ -7,6 +6,7 @@ using ClinicApp;
 using System.Globalization;
 using ClinicApp.Comparators;
 using ClinicApp.Events;
+using ClinicApp.Extensions;
 
 // ===== Налаштування =====
 
@@ -163,14 +163,21 @@ ShowMainMenu(clinic);
 
 
 // =====================================================
-// ГОЛОВНЕ МЕНЮ
+// ОБРОБНИК ПОДІЇ AppointmentBooked
 // =====================================================
+
 static void OnAppointmentBookedConsole(object? sender, AppointmentEventArgs e)
 {
     Console.WriteLine(
         $"[EVENT] Запис #{e.AppointmentId} створено: пацієнт #{e.PatientId}, " +
         $"лікар #{e.DoctorId}, {e.ScheduledAt:dd.MM.yyyy HH:mm}");
 }
+
+
+// =====================================================
+// ГОЛОВНЕ МЕНЮ
+// =====================================================
+
 static void ShowMainMenu(Clinic clinic)
 {
     while (true)
@@ -186,8 +193,9 @@ static void ShowMainMenu(Clinic clinic)
         Console.WriteLine("8. Аналітика – рейтинги лікарів і пацієнтів");
         Console.WriteLine("9. Плани лікування — рефлексія, атрибути");
         Console.WriteLine("10. Всі записи на сьогодні – розклад на сьогодні");
-                Console.WriteLine("11. Звіти – групування, топи, виручка");
-        Console.WriteLine("12. Файли");
+        Console.WriteLine("11. Звіти – групування, топи, виручка");
+        Console.WriteLine("12. Фільтри — Func, Action, Pipeline");
+        Console.WriteLine("13. Файли");
         Console.WriteLine("0. Вихід з програми");
         Console.Write("Оберіть розділ: ");
 
@@ -235,18 +243,23 @@ static void ShowMainMenu(Clinic clinic)
                 clinic.DisplaySchedule(DateTime.Today);
                 break;
 
-                        case "11":
+            case "11":
                 ReportsMenu(clinic);
                 break;
 
             case "12":
+                FunctionalMenu(clinic);
+                break;
+
+            case "13":
                 FilesMenu(clinic);
                 break;
 
             // ===== Task4: Збереження сесії при виході =====
             case "0":
-                            clinic.Tracker.PrintSummary();
+                clinic.Tracker.PrintSummary();
                 clinic.Tracker.SaveSummary();
+
                 Console.Write("Зберегти сесію? (y/n): ");
                 string saveAnswer = Console.ReadLine() ?? "";
 
@@ -1058,9 +1071,6 @@ static void ShowBillingMenu(Clinic clinic)
 
 
 // =====================================================
-// МЕНЮ ФАЙЛІВ
-// =====================================================
-// =====================================================
 // МЕНЮ ЗВІТІВ
 // =====================================================
 
@@ -1259,6 +1269,239 @@ static void ReportsMenu(Clinic clinic)
         }
     }
 }
+
+
+// =====================================================
+// МЕНЮ ФІЛЬТРІВ (Func, Action, Pipeline)
+// =====================================================
+
+static void FunctionalMenu(Clinic clinic)
+{
+    while (true)
+    {
+        Console.WriteLine("\n--- Фільтри: Func, Action, Pipeline ---");
+        Console.WriteLine("1. Неоплачені майбутні прийоми (методи розширення)");
+        Console.WriteLine("2. Прострочені прийоми");
+        Console.WriteLine("3. Вартість неоплачених майбутніх прийомів");
+        Console.WriteLine("4. Пацієнти за групою крові");
+        Console.WriteLine("5. Лікарі, що працюють о вказаній годині");
+        Console.WriteLine("6. Складені умови (AppointmentFilter)");
+        Console.WriteLine("7. Набір дій над записами (AppointmentProcessor)");
+        Console.WriteLine("8. Pipeline: записи дорожчі за поріг");
+        Console.WriteLine("0. Назад");
+        Console.Write("Оберіть пункт: ");
+
+        string menuChoice = Console.ReadLine() ?? "";
+
+        switch (menuChoice)
+        {
+            case "1":
+            {
+                Appointment[] result = clinic.Appointments.GetAll()
+                    .Unpaid()
+                    .Upcoming()
+                    .ToArray();
+
+                if (result.Length == 0)
+                {
+                    Console.WriteLine("Неоплачених майбутніх прийомів немає.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Неоплачені майбутні прийоми ({result.Length}) ===");
+                clinic.Appointments.DisplayList(result);
+                break;
+            }
+
+            case "2":
+            {
+                Appointment[] overdue = clinic.Appointments.GetAll()
+                    .Overdue()
+                    .ToArray();
+
+                if (overdue.Length == 0)
+                {
+                    Console.WriteLine("Прострочених прийомів немає.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Прострочені прийоми ({overdue.Length}) ===");
+                clinic.Appointments.DisplayList(overdue);
+                break;
+            }
+
+            case "3":
+            {
+                decimal total = clinic.Appointments.GetAll()
+                    .Unpaid()
+                    .Upcoming()
+                    .TotalCost();
+
+                Console.WriteLine($"Вартість неоплачених майбутніх прийомів: {total:N2} грн");
+                break;
+            }
+
+            case "4":
+            {
+                Console.WriteLine("0 - Unknown, 1 - APositive, 2 - ANegative, 3 - BPositive, 4 - BNegative, 5 - ABPositive, 6 - ABNegative, 7 - OPositive, 8 - ONegative");
+                Console.Write("Введіть номер групи крові: ");
+
+                if (!int.TryParse(Console.ReadLine(), out int bloodNumber)
+                    || !Enum.IsDefined(typeof(BloodType), (BloodType)bloodNumber))
+                {
+                    Console.WriteLine("[Помилка формату]: введіть номер групи крові від 0 до 8.");
+                    break;
+                }
+
+                BloodType bloodType = (BloodType)bloodNumber;
+
+                Patient[] found = clinic.Patients.GetAll()
+                    .WithBloodType(bloodType)
+                    .ToArray();
+
+                if (found.Length == 0)
+                {
+                    Console.WriteLine($"Пацієнтів з групою крові {bloodType} немає.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Пацієнти, група крові {bloodType} ({found.Length}) ===");
+
+                foreach (Patient patient in found)
+                    Console.WriteLine(patient);
+
+                break;
+            }
+
+            case "5":
+            {
+                Console.Write("Введіть годину (0-23): ");
+
+                if (!int.TryParse(Console.ReadLine(), out int hour) || hour < 0 || hour > 23)
+                {
+                    Console.WriteLine("[Помилка формату]: введіть ціле число від 0 до 23.");
+                    break;
+                }
+
+                Doctor[] working = clinic.Doctors.GetAll()
+                    .WorkingAt(hour)
+                    .ToArray();
+
+                if (working.Length == 0)
+                {
+                    Console.WriteLine($"О {hour}:00 жоден лікар не працює.");
+                    break;
+                }
+
+                Console.WriteLine($"\n=== Лікарі, що працюють о {hour}:00 ({working.Length}) ===");
+
+                foreach (Doctor doctor in working)
+                {
+                    Console.WriteLine(
+                        $"[{doctor.Id}] {doctor.FullName} ({doctor.Speciality}) | {doctor.WorkSchedule.Display}");
+                }
+
+                break;
+            }
+
+            case "6":
+            {
+                Appointment[] source = clinic.Appointments.GetAll();
+
+                // «Термінові і не оплачені і не скасовані»
+                AppointmentFilter urgentUnpaid = new AppointmentFilter()
+                    .Add(a => a is UrgentAppointment)
+                    .And(a => !a.IsPaid)
+                    .And(a => !a.IsCancelled);
+
+                Appointment[] urgentResult = urgentUnpaid.Apply(source).ToArray();
+
+                Console.WriteLine("\n=== Термінові, не оплачені й не скасовані ===");
+
+                if (urgentResult.Length == 0)
+                    Console.WriteLine("Таких записів немає.");
+                else
+                    clinic.Appointments.DisplayList(urgentResult);
+
+                // «Не (оплачені або скасовані)»: демонстрація Or і Negate
+                AppointmentFilter active = new AppointmentFilter()
+                    .Add(a => a.IsPaid)
+                    .Or(a => a.IsCancelled)
+                    .Negate();
+
+                Console.WriteLine(
+                    $"\nАктивних неоплачених записів (Or + Negate): {active.Apply(source).Count()}");
+
+                break;
+            }
+
+            case "7":
+            {
+                Appointment[] source = clinic.Appointments.GetAll();
+
+                if (source.Length == 0)
+                {
+                    Console.WriteLine("Записів ще немає, тож обробляти нічого.");
+                    break;
+                }
+
+                decimal sum = 0m;
+                int counted = 0;
+
+                AppointmentProcessor processor = new AppointmentProcessor()
+                    .Run(a => clinic.Appointments.DisplayAppointment(a))
+                    .RunIf(a => a is UrgentAppointment, a => Console.WriteLine("   ^ терміновий прийом"))
+                    .Combine(a => counted++, a => sum += a.GetCost());
+
+                int processed = processor.Process(source);
+
+                Console.WriteLine($"\nОброблено записів: {processed}");
+                Console.WriteLine($"Підраховано: {counted}, сума: {sum:N2} грн");
+                break;
+            }
+
+            case "8":
+            {
+                Console.Write("Введіть поріг вартості (грн): ");
+
+                if (!decimal.TryParse(Console.ReadLine(), out decimal threshold) || threshold < 0)
+                {
+                    Console.WriteLine("[Помилка формату]: введіть невід'ємне число, наприклад 300 або 450.50.");
+                    break;
+                }
+
+                clinic.Pipeline.Reset();
+
+                int handled = clinic.Pipeline
+                    .Where(a => !a.IsCancelled)
+                    .Where(a => a.GetCost() >= threshold)
+                    .Do(a => clinic.Appointments.DisplayAppointment(a))
+                    .DoIf(a => a is UrgentAppointment, a => Console.WriteLine("   ^ терміновий прийом"))
+                    .Execute(clinic.Appointments.GetAll());
+
+                if (handled == 0)
+                    Console.WriteLine($"Записів дорожчих за {threshold:N2} грн немає.");
+                else
+                    Console.WriteLine($"\nОброблено записів: {handled}");
+
+                break;
+            }
+
+            case "0":
+                return;
+
+            default:
+                Console.WriteLine("Невірний вибір! Спробуйте ще раз.");
+                break;
+        }
+    }
+}
+
+
+// =====================================================
+// МЕНЮ ФАЙЛІВ
+// =====================================================
+
 static void FilesMenu(Clinic clinic)
 {
     while (true)
@@ -1406,7 +1649,7 @@ static void TreatmentPlansMenu(Clinic clinic)
                     bool ok = Console.ReadLine() switch
                     {
                         "1" => tp.Activate(),
-                                                "2" => clinic.TreatmentPlans.Complete(tp.Id),
+                        "2" => clinic.TreatmentPlans.Complete(tp.Id),
                         "3" => tp.Cancel(),
                         _ => false
                     };
